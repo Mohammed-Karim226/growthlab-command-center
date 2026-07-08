@@ -1,5 +1,6 @@
 import { eq, and, gte, lte, desc, asc } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/mysql2";
+import { drizzle } from "drizzle-orm/postgres-js";
+import postgres from "postgres";
 import {
   InsertUser,
   users,
@@ -20,14 +21,19 @@ import { type LeadStatus, type NotificationType } from "@shared/types";
 import { ENV } from "./_core/env";
 
 let _db: ReturnType<typeof drizzle> | null = null;
+let _client: ReturnType<typeof postgres> | null = null;
+let _connectFailed = false;
 
 // Lazily create the drizzle instance so local tooling can run without a DB.
 export async function getDb() {
-  if (!_db && process.env.DATABASE_URL) {
+  if (!_db && process.env.DATABASE_URL && !_connectFailed) {
     try {
-      _db = drizzle(process.env.DATABASE_URL);
+      _client = postgres(process.env.DATABASE_URL);
+      _db = drizzle(_client);
     } catch (error) {
       console.warn("[Database] Failed to connect:", error);
+      _connectFailed = true;
+      _client = null;
       _db = null;
     }
   }
@@ -88,7 +94,8 @@ export async function upsertUser(user: InsertUser): Promise<void> {
       updateSet.lastSignedIn = new Date();
     }
 
-    await db.insert(users).values(values).onDuplicateKeyUpdate({
+    await db.insert(users).values(values).onConflictDoUpdate({
+      target: users.openId,
       set: updateSet,
     });
   } catch (error) {
@@ -241,7 +248,7 @@ export async function getManagedAccountsByClientId(clientId: number) {
 export async function createPlan(data: {
   name: string;
   description?: string;
-  priceMonthly: number;
+  priceMonthly: number | string;
   reelsPerDay?: number;
   platforms?: string[];
 }) {

@@ -1,10 +1,9 @@
 "use client";
 
-import { getLoginUrl } from "@/const";
+import { useUser, useSession, useClerk } from "@clerk/nextjs";
 import { trpc } from "@/lib/trpc";
-import { TRPCClientError } from "@trpc/client";
-import { useCallback, useEffect, useMemo } from "react";
-import { usePathname } from "next/navigation";
+import { useCallback, useEffect } from "react";
+import { usePathname, useRouter } from "next/navigation";
 
 type UseAuthOptions = {
   /**
@@ -19,80 +18,61 @@ type UseAuthOptions = {
 export function useAuth(options?: UseAuthOptions) {
   const {
     redirectOnUnauthenticated = false,
-    redirectPath = getLoginUrl(),
+    redirectPath = "/sign-in",
   } = options ?? {};
 
-  const utils = trpc.useUtils();
+  const { user, isLoaded: userLoaded } = useUser();
+  const { session, isLoaded: sessionLoaded } = useSession();
+  const { signOut } = useClerk();
+  const router = useRouter();
   const pathname = usePathname();
-
+  
+  const utils = trpc.useUtils();
   const meQuery = trpc.auth.me.useQuery(undefined, {
     retry: false,
     refetchOnWindowFocus: false,
-  });
-
-  const logoutMutation = trpc.auth.logout.useMutation({
-    onSuccess: () => {
-      utils.auth.me.setData(undefined, null);
-    },
+    enabled: !!session?.user?.id,
   });
 
   const logout = useCallback(async () => {
     try {
-      await logoutMutation.mutateAsync();
-    } catch (error: unknown) {
-      if (
-        error instanceof TRPCClientError &&
-        error.data?.code === "UNAUTHORIZED"
-      ) {
-        // Already logged out — treat as success
-        return;
-      }
-      throw error;
+      await signOut();
     } finally {
       utils.auth.me.setData(undefined, null);
       await utils.auth.me.invalidate();
-      // Hard redirect so all in-memory state is cleared
-      window.location.href = getLoginUrl();
+      router.push("/sign-in");
     }
-  }, [logoutMutation, utils]);
+  }, [signOut, utils, router]);
 
-  const state = useMemo(
-    () => ({
-      user: meQuery.data ?? null,
-      loading: meQuery.isLoading || logoutMutation.isPending,
-      error: meQuery.error ?? logoutMutation.error ?? null,
-      isAuthenticated: Boolean(meQuery.data),
-    }),
-    [
-      meQuery.data,
-      meQuery.error,
-      meQuery.isLoading,
-      logoutMutation.error,
-      logoutMutation.isPending,
-    ]
-  );
+  const loading = !userLoaded || !sessionLoaded || meQuery.isLoading;
+  const isAuthenticated = !!session && !!meQuery.data;
+  const userData = meQuery.data ?? null;
 
   // Redirect unauthenticated users when the option is set
   useEffect(() => {
     if (!redirectOnUnauthenticated) return;
-    if (meQuery.isLoading || logoutMutation.isPending) return;
-    if (state.user) return;
+    if (loading) return;
+    if (isAuthenticated) return;
     if (typeof window === "undefined") return;
-    if (pathname === redirectPath) return;
+    if (!pathname || pathname === redirectPath || pathname.startsWith("/sign-")) return;
 
-    window.location.href = redirectPath;
+    router.push(redirectPath);
   }, [
     redirectOnUnauthenticated,
     redirectPath,
-    logoutMutation.isPending,
-    meQuery.isLoading,
-    state.user,
+    loading,
+    isAuthenticated,
     pathname,
+    router,
   ]);
 
   return {
-    ...state,
+    user: userData,
+    loading,
+    error: meQuery.error ?? null,
+    isAuthenticated,
     refresh: () => meQuery.refetch(),
     logout,
+    clerkUser: user,
   };
 }
