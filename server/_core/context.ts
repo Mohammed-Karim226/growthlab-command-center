@@ -1,6 +1,5 @@
 import type { User } from "../../drizzle/schema";
-import type { CookieRequest } from "./cookies";
-import { sdk } from "./sdk";
+import type { NextRequest } from "next/server";
 
 /**
  * Minimal response shim used by the tRPC route handler.
@@ -12,27 +11,10 @@ export type TrpcResShim = {
 };
 
 export type TrpcContext = {
-  req: CookieRequest;
+  req: NextRequest;
   res: TrpcResShim;
   user: User | null;
 };
 
-export async function createContext(opts: {
-  req: CookieRequest;
-  res: TrpcResShim;
-}): Promise<TrpcContext> {
-  let user: User | null = null;
-
-  try {
-    user = await sdk.authenticateRequest(opts.req);
-  } catch {
-    // Authentication is optional for public procedures.
-    user = null;
-  }
-
-  return {
-    req: opts.req,
-    res: opts.res,
-    user,
-  };
-}
+// Note: createContext is now implemented directly in src/app/api/trpc/[trpc]/route.ts
+// This file remains for type definitions only

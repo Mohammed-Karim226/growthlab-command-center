@@ -1,23 +1,26 @@
 "use client";
 
 import { useAuth } from "@/_core/hooks/useAuth";
-import Login from "@/pages/Login";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
 export default function Page() {
-  const { user, loading } = useAuth();
+  const { user, loading, isAuthenticated } = useAuth();
   const router = useRouter();
 
   useEffect(() => {
-    if (loading || !user) return;
+    if (loading) return;
 
-    if (user.role === "admin") {
-      router.replace("/admin/dashboard");
+    if (isAuthenticated && user) {
+      if (user.role === "admin") {
+        router.replace("/admin/dashboard");
+      } else {
+        router.replace("/client/portal");
+      }
     } else {
-      router.replace("/client/portal");
+      router.replace("/sign-in");
     }
-  }, [user, loading, router]);
+  }, [user, loading, isAuthenticated, router]);
 
   if (loading) {
     return (
@@ -27,10 +30,5 @@ export default function Page() {
     );
   }
 
-  if (!user) {
-    return <Login />;
-  }
-
-  // Show nothing while redirect is in flight
   return null;
 }
